@@ -64,8 +64,20 @@ await builder.build().run();
 `WithAzureContainerRegistry` selects the registry used by the environment's deployment pipeline and managed-identity image pulls; it is not a runtime connection reference.
 Without an explicit registry, the Container Apps environment creates a default registry.
 
-The registry is deployment infrastructure and is not provisioned during local runs. `aspire publish` generates its Bicep; `aspire deploy` provisions it and pushes the application's images as part of deployment.
+By default, the registry is deployment infrastructure and is not included in local runs. `aspire publish` generates its Bicep; `aspire deploy` provisions it and pushes the application's images as part of deployment.
 See the [Container Apps deployment guide](https://aspire.dev/deployment/azure/container-apps/) for Azure settings, deployment, and cleanup.
+
+### Include the registry in local runs
+
+Use `WithRunMode` to show the registry in the dashboard and enable its normal Azure development-time provisioning lifecycle. This requires Azure credentials and [local Azure provisioning configuration](https://aspire.dev/integrations/cloud/azure/local-provisioning/); it does not start a local registry container.
+
+```csharp
+var registry = builder.AddAzureContainerRegistry("registry")
+    .WithRunMode()
+    .RunAsExisting("myregistry", "myresourcegroup");
+```
+
+`RunAsExisting` references an existing registry during local runs; omit it to provision a new development registry. `WithRunMode` does not change publish/deploy behavior. `AsExisting` can be used instead when the registry should be treated as existing in both modes.
 
 ## Schedule image cleanup
 

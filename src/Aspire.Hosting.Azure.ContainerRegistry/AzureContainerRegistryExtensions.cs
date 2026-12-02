@@ -29,6 +29,10 @@ public static class AzureContainerRegistryExtensions
     /// <ats-returns>The resource builder.</ats-returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> is null.</exception>
     /// <exception cref="ArgumentException">Thrown when <paramref name="name"/> is null or empty.</exception>
+    /// <remarks>
+    /// The registry is deployment infrastructure by default. Use <see cref="WithRunMode"/> to include it
+    /// in local runs and enable Azure development-time provisioning.
+    /// </remarks>
     [AspireExport]
     public static IResourceBuilder<AzureContainerRegistryResource> AddAzureContainerRegistry(this IDistributedApplicationBuilder builder, [ResourceName] string name)
     {
@@ -41,7 +45,7 @@ public static class AzureContainerRegistryExtensions
 
         IResourceBuilder<AzureContainerRegistryResource> resourceBuilder;
 
-        // Don't add the resource to the infrastructure if we're in run mode.
+        // Deployment image-push targets must not trigger Azure provisioning during local runs.
         if (builder.ExecutionContext.IsRunMode)
         {
             resourceBuilder = builder.CreateResourceBuilder(resource);
@@ -56,6 +60,40 @@ public static class AzureContainerRegistryExtensions
         SubscribeToAddRegistryTargetAnnotations(builder, resource);
 
         return resourceBuilder;
+    }
+
+    /// <summary>
+    /// Includes the Azure Container Registry in local runs for dashboard visibility and Azure development-time provisioning.
+    /// </summary>
+    /// <param name="builder">The resource builder for the Azure Container Registry.</param>
+    /// <returns>The resource builder for chaining.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> is null.</exception>
+    /// <remarks>
+    /// This method has no effect in publish mode. In run mode, the registry participates in the normal
+    /// Azure provisioning lifecycle, which requires Azure credentials and configuration.
+    /// Use <c>RunAsExisting</c> or <c>AsExisting</c> to reference an existing registry instead of creating one.
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// var registry = builder.AddAzureContainerRegistry("registry")
+    ///     .WithRunMode()
+    ///     .RunAsExisting("myregistry", "myresourcegroup");
+    /// </code>
+    /// </example>
+    [AspireExport]
+    public static IResourceBuilder<AzureContainerRegistryResource> WithRunMode(this IResourceBuilder<AzureContainerRegistryResource> builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+
+        if (builder.ApplicationBuilder.ExecutionContext.IsRunMode &&
+            !builder.ApplicationBuilder.Resources.Contains(builder.Resource))
+        {
+            builder.ApplicationBuilder.AddResource(builder.Resource);
+            builder.WithIconName("Archive")
+                .WithAnnotation(new DefaultRoleAssignmentsAnnotation(new HashSet<RoleDefinition>()));
+        }
+
+        return builder;
     }
 
     /// <summary>

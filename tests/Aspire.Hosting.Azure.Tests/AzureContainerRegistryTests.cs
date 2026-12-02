@@ -34,6 +34,79 @@ public class AzureContainerRegistryTests(ITestOutputHelper testOutputHelper)
         Assert.NotNull(registryInterface.Endpoint);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AddAzureContainerRegistry_DeploymentOnlyInRunMode(bool existing)
+    {
+        using var builder = TestDistributedApplicationBuilder.Create(DistributedApplicationOperation.Run, testOutputHelper);
+        var registry = builder.AddAzureContainerRegistry("registry");
+        if (existing)
+        {
+            var registryName = builder.AddParameter("registryName", "existingRegistry");
+            var registryResourceGroup = builder.AddParameter("registryResourceGroup", "existingResourceGroup");
+            registry.AsExisting(registryName, registryResourceGroup);
+        }
+
+        var workload = builder.AddContainer("workload", "unused");
+
+        using var app = builder.Build();
+        await ExecuteBeforeStartHooksAsync(app, default);
+        var model = app.Services.GetRequiredService<DistributedApplicationModel>();
+
+        Assert.Empty(model.Resources.OfType<AzureContainerRegistryResource>());
+#pragma warning disable ASPIRECOMPUTE003 // Registry targeting is an experimental API.
+        var target = Assert.Single(workload.Resource.Annotations.OfType<RegistryTargetAnnotation>());
+        Assert.Same(registry.Resource, target.Registry);
+#pragma warning restore ASPIRECOMPUTE003
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WithRunMode_AddsRegistryAndPreservesExistingConfiguration(bool existing)
+    {
+        using var builder = TestDistributedApplicationBuilder.Create(DistributedApplicationOperation.Run, testOutputHelper);
+        var registryName = builder.AddParameter("registryName", "existingRegistry");
+        var registryResourceGroup = builder.AddParameter("registryResourceGroup", "existingResourceGroup");
+
+        var registry = builder.AddAzureContainerRegistry("registry");
+        if (existing)
+        {
+            registry.AsExisting(registryName, registryResourceGroup);
+        }
+
+        Assert.Same(registry, registry.WithRunMode().WithRunMode());
+
+        using var app = builder.Build();
+        await ExecuteBeforeStartHooksAsync(app, default);
+        var model = app.Services.GetRequiredService<DistributedApplicationModel>();
+
+        Assert.Same(registry.Resource, Assert.Single(model.Resources.OfType<AzureContainerRegistryResource>()));
+        var icon = Assert.Single(registry.Resource.Annotations.OfType<ResourceIconAnnotation>());
+        Assert.Equal("Archive", icon.IconName);
+        var defaultRoles = Assert.Single(registry.Resource.Annotations.OfType<DefaultRoleAssignmentsAnnotation>());
+        Assert.Empty(defaultRoles.Roles);
+        Assert.Equal(existing, registry.Resource.Annotations.OfType<ExistingAzureResourceAnnotation>().Any());
+    }
+
+    [Fact]
+    public async Task WithRunMode_DoesNotChangePublishOutput()
+    {
+        using var builder = TestDistributedApplicationBuilder.Create(DistributedApplicationOperation.Publish, testOutputHelper);
+        var registry = builder.AddAzureContainerRegistry("registry");
+        var (originalManifest, originalBicep) = await GetManifestWithBicep(registry.Resource);
+        var originalAnnotations = registry.Resource.Annotations.ToArray();
+
+        Assert.Same(registry, registry.WithRunMode().WithRunMode());
+        Assert.Equal(originalAnnotations, registry.Resource.Annotations.ToArray());
+        Assert.Same(registry.Resource, Assert.Single(builder.Resources.OfType<AzureContainerRegistryResource>()));
+        var (manifest, bicep) = await GetManifestWithBicep(registry.Resource);
+
+        Assert.Equal(originalManifest.ToString(), manifest.ToString());
+        Assert.Equal(originalBicep, bicep);
+    }
+
     [Fact]
     public async Task WithRegistry_AttachesContainerRegistryReferenceAnnotation()
     {
